@@ -1,0 +1,122 @@
+/**
+ * POST /api/oauth/google-token
+ *
+ * Exchanges a Google OAuth "authorization code" (obtained from our own
+ * /oauth/google/callback page, which redirected the user through Google
+ * using OUR domain as the redirect_uri — never supabase.co) for a Google
+ * id_token, server-side, so the Google client secret never reaches the
+ * browser.
+ *
+ * The browser then hands that id_token to
+ * `supabase.auth.signInWithIdToken({ provider: 'google', token })`, which
+ * verifies it and creates a Supabase session via a background fetch — no
+ * visible redirect through your Supabase project's *.supabase.co domain at
+ * any point. This is the standard, free way to avoid Supabase showing its
+ * own URL during Google login; it does NOT require the Supabase Pro custom
+ * domain feature.
+ *
+ * Required environment variables / secrets (Cloudflare Pages -> Settings ->
+ * Environment variables):
+ *   GOOGLE_CLIENT_ID     - same OAuth 2.0 Client ID used for Supabase's
+ *                          Google provider (Google Cloud Console -> APIs &
+ *                          Services -> Credentials)
+ *   GOOGLE_CLIENT_SECRET - that client's secret
+ *
+ * The Google Cloud OAuth client must have this exact Authorized redirect
+ * URI added: https://<your-domain>/oauth/google/callback
+ * (and http://localhost:5173/oauth/google/callback for local dev).
+ */
+
+interface Env {
+  GOOGLE_CLIENT_ID: string
+  GOOGLE_CLIENT_SECRET: string
+}
+
+interface RequestBody {
+  code: string
+  redirectUri: string
+}
+
+function jsonError(message: string, status: number) {
+  // Always a non-empty string, so the client never has to guess what
+  // happened (and never falls back to rendering a bare "{}").
+  return new Response(JSON.stringify({ error: message }), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
+  try {
+    let body: RequestBody
+    try {
+      body = await request.json<RequestBody>()
+    } catch {
+      return jsonError('Request body was not valid JSON.', 400)
+    }
+
+    const { code, redirectUri } = body ?? ({} as RequestBody)
+
+    if (!code || !redirectUri) {
+      return jsonError('Missing code or redirectUri in request body.', 400)
+    }
+    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+      // This fires if the Cloudflare Pages project is missing its
+      // environment variables (Settings -> Environment variables ->
+      // Production/Preview), or if they were added but the site hasn't
+      // been redeployed since.
+      return jsonError(
+        'Google sign-in is not configured on the server (missing GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET in Cloudflare Pages environment variables).',
+        500
+      )
+    }
+
+    let tokenRes: Response
+    try {
+      tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code,
+          client_id: env.GOOGLE_CLIENT_ID,
+          client_secret: env.GOOGLE_CLIENT_SECRET,
+          redirect_uri: redirectUri,
+          grant_type: 'authorization_code',
+        }),
+      })
+    } catch (fetchErr) {
+      return jsonError(
+        `Could not reach Google's token endpoint: ${fetchErr instanceof Error ? fetchErr.message : String(fetchErr)}`,
+        502
+      )
+    }
+
+    if (!tokenRes.ok) {
+      const text = await tokenRes.text()
+      // Google's error responses are JSON like {"error":"invalid_grant",...}.
+      // Surface it directly, truncated so it can't produce a huge blob.
+      return jsonError(`Google token exchange failed (${tokenRes.status}): ${text.slice(0, 500)}`, 502)
+    }
+
+    let data: { id_token?: string }
+    try {
+      data = await tokenRes.json<{ id_token?: string }>()
+    } catch {
+      return jsonError("Google's token response was not valid JSON.", 502)
+    }
+
+    if (!data.id_token) {
+      return jsonError('Google did not return an id_token in its response.', 502)
+    }
+
+    return new Response(JSON.stringify({ id_token: data.id_token }), {
+      headers: { 'Content-Type': 'application/json' },
+    })
+  } catch (err) {
+    // Guaranteed non-empty message even if `err` isn't a real Error
+    // instance (some runtime/edge failures throw plain objects or
+    // strings with no .message, which previously serialized to "{}").
+    const message = err instanceof Error && err.message ? err.message : `Unexpected server error: ${String(err)}`
+    return jsonError(message, 500)
+  }
+}

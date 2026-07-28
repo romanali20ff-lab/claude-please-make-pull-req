@@ -1,0 +1,135 @@
+/**
+ * GET /api/discord/callback?code=...&state=<supabase_user_id>
+ *
+ * Exchanges the Discord OAuth code for an access token, fetches the user's
+ * Discord profile, and upserts it into the connected_discord table. Discord
+ * is never a sign-in method here — this only enhances an existing yourpage
+ * profile after the user is already logged in (state = their Supabase user id).
+ *
+ * Required environment variables / secrets:
+ *   DISCORD_CLIENT_ID
+ *   DISCORD_CLIENT_SECRET
+ *   SUPABASE_URL
+ *   SUPABASE_SERVICE_ROLE_KEY
+ *
+ * Also set DISCORD_CLIENT_ID in src/pages/dashboard/ConnectedAccounts.tsx,
+ * and register `<your-domain>/api/discord/callback` as a redirect URI in the
+ * Discord Developer Portal for this application.
+ */
+
+interface Env {
+  DISCORD_CLIENT_ID: string
+  DISCORD_CLIENT_SECRET: string
+  SUPABASE_URL: string
+  SUPABASE_SERVICE_ROLE_KEY: string
+}
+
+export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
+  const url = new URL(request.url)
+  const code = url.searchParams.get('code')
+  const rawState = url.searchParams.get('state') // "<profileId>" or "<profileId>::force"
+  const origin = url.origin
+
+  if (!code || !rawState) {
+    return Response.redirect(`${origin}/dashboard/connected?discord=error`, 302)
+  }
+
+  const [state, mode] = rawState.split('::')
+  const force = mode === 'force'
+
+  const redirectUri = `${origin}/api/discord/callback`
+
+  const tokenRes = await fetch('https://discord.com/api/oauth2/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: env.DISCORD_CLIENT_ID,
+      client_secret: env.DISCORD_CLIENT_SECRET,
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: redirectUri,
+    }),
+  })
+
+  if (!tokenRes.ok) {
+    return Response.redirect(`${origin}/dashboard/connected?discord=error`, 302)
+  }
+
+  const token = await tokenRes.json<{ access_token: string }>()
+
+  const userRes = await fetch('https://discord.com/api/users/@me', {
+    headers: { Authorization: `Bearer ${token.access_token}` },
+  })
+  if (!userRes.ok) {
+    return Response.redirect(`${origin}/dashboard/connected?discord=error`, 302)
+  }
+
+  const discordUser = await userRes.json<{
+    id: string
+    username: string
+    global_name: string | null
+    avatar: string | null
+    banner: string | null
+    bio?: string | null
+    accent_color?: number | null
+    public_flags?: number
+    premium_type?: number
+  }>()
+
+  const avatarUrl = discordUser.avatar
+    ? `https://cdn.discordapp.com/avatars/${discordUser.id}/${discordUser.avatar}.png?size=256`
+    : null
+  const bannerUrl = discordUser.banner
+    ? `https://cdn.discordapp.com/banners/${discordUser.id}/${discordUser.banner}.png?size=512`
+    : null
+  const accentColor =
+    discordUser.accent_color != null ? `#${discordUser.accent_color.toString(16).padStart(6, '0')}` : null
+
+  // Check whether this Discord account is already linked to a *different*
+  // yourpage profile. connected_discord.profile_id is the primary key (one
+  // Discord link per profile), but nothing stops the same Discord account
+  // from being linked to several profiles on purpose — we just want to warn
+  // first, rather than silently attaching it, unless the user opted in via
+  // the "Link anyway" button (force=true, encoded in `state` as `::force`).
+  if (!force) {
+    const existingRes = await fetch(
+      `${env.SUPABASE_URL}/rest/v1/connected_discord?discord_id=eq.${discordUser.id}&select=profile_id`,
+      {
+        headers: {
+          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+        },
+      }
+    )
+    const existingRows = existingRes.ok ? await existingRes.json<{ profile_id: string }[]>() : []
+    const linkedToAnotherProfile = existingRows.some((row) => row.profile_id !== state)
+    if (linkedToAnotherProfile) {
+      return Response.redirect(`${origin}/dashboard/connected?discord=already_connected`, 302)
+    }
+  }
+
+  await fetch(`${env.SUPABASE_URL}/rest/v1/connected_discord`, {
+    method: 'POST',
+    headers: {
+      apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+      'Content-Type': 'application/json',
+      Prefer: 'resolution=merge-duplicates,return=minimal',
+    },
+    body: JSON.stringify({
+      profile_id: state,
+      discord_id: discordUser.id,
+      username: discordUser.username,
+      global_name: discordUser.global_name,
+      avatar_url: avatarUrl,
+      banner_url: bannerUrl,
+      accent_color: accentColor,
+      discord_bio: discordUser.bio ?? null,
+      public_flags: discordUser.public_flags ?? 0,
+      premium_type: discordUser.premium_type ?? 0,
+      connected_at: new Date().toISOString(),
+    }),
+  })
+
+  return Response.redirect(`${origin}/dashboard/connected?discord=connected`, 302)
+}
