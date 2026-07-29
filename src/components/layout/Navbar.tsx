@@ -19,7 +19,16 @@ export default function Navbar() {
     >
       <div className="mx-auto max-w-6xl glass rounded-2xl px-5 py-3 flex items-center justify-between">
         <Link to="/" className="flex items-center gap-2 font-display font-semibold text-lg">
-          <img src="/logo.png" alt="yourpage" className="h-7 w-7 drop-shadow-[0_0_8px_rgba(139,92,246,0.6)]" />
+          <img
+            src="/logo.png"
+            alt="yourpage"
+            className="h-7 w-7 drop-shadow-[0_0_8px_rgba(139,92,246,0.6)]"
+            onError={(e) => {
+              // If the logo asset is missing or blocked, hide the broken
+              // image icon and keep the wordmark visible.
+              e.currentTarget.style.display = 'none'
+            }}
+          />
           <span className="text-gradient">yourpage</span>
         </Link>
 
