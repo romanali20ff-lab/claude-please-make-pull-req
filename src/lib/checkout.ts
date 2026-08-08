@@ -1,9 +1,9 @@
 /**
- * Kicks off a Whop checkout session for the Pro plan via the Cloudflare
- * Pages Function at /api/checkout (see functions/api/checkout.ts), then
- * redirects the browser to the hosted Whop checkout page.
+ * Kicks off a checkout session for the Pro plan via the Cloudflare Pages
+ * Function at /api/checkout, then redirects the browser to the hosted
+ * checkout page returned by the configured billing provider.
  */
-export async function startWhopCheckout(userId: string, email: string | null): Promise<void> {
+export async function startProCheckout(userId: string, email: string | null): Promise<void> {
   const res = await fetch('/api/checkout', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

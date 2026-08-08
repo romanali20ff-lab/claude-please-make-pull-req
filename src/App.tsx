@@ -1,4 +1,4 @@
-import { Suspense, lazy } from 'react'
+import { Suspense, lazy, useEffect } from 'react'
 import { Routes, Route, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import ProtectedRoute from '@/components/ProtectedRoute'
@@ -14,6 +14,8 @@ const Pricing = lazy(() => import('@/pages/Pricing'))
 const Leaderboard = lazy(() => import('@/pages/Leaderboard'))
 const PublicProfile = lazy(() => import('@/pages/PublicProfile'))
 const NotFound = lazy(() => import('@/pages/NotFound'))
+
+const Onboarding = lazy(() => import('@/pages/Onboarding'))
 
 const DashboardLayout = lazy(() => import('@/components/dashboard/DashboardLayout'))
 const Overview = lazy(() => import('@/pages/dashboard/Overview'))
@@ -32,6 +34,18 @@ const AdminPanel = lazy(() => import('@/pages/admin/AdminPanel'))
 export default function App() {
   useSmoothScroll()
   const location = useLocation()
+
+  // Capture ?ref=CODE the moment anyone lands on the site (landing page,
+  // a shared profile link, anywhere) so it survives through to signup even
+  // if the user browses a few pages first. AuthContext reads this on the
+  // very first profile creation and clears it afterward.
+  useEffect(() => {
+    const ref = new URLSearchParams(location.search).get('ref')
+    if (ref && /^[a-z0-9]{4,12}$/.test(ref)) {
+      localStorage.setItem('yourpage_ref_code', ref)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.search])
   // Animate transitions between top-level routes, but not between nested
   // /dashboard/* pages — DashboardLayout keeps the sidebar mounted and
   // animates its own <Outlet /> content, so re-keying on the full pathname
@@ -56,6 +70,14 @@ export default function App() {
           <Route path="/oauth/google/callback" element={<GoogleCallback />} />
           <Route path="/pricing" element={<Pricing />} />
           <Route path="/leaderboard" element={<Leaderboard />} />
+          <Route
+            path="/onboarding"
+            element={
+              <ProtectedRoute>
+                <Onboarding />
+              </ProtectedRoute>
+            }
+          />
 
           <Route
             path="/dashboard"

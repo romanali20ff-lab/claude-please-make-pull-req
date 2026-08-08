@@ -72,9 +72,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         display_name: u.user_metadata?.full_name || u.user_metadata?.name || username,
         avatar_url: u.user_metadata?.avatar_url || null,
         plan: 'free',
+        onboarding_completed: false,
       })
       .select('*')
       .single()
+
+    if (!insertError && created) {
+      // If this browser landed on ?ref=CODE before signing up (captured by
+      // App.tsx into localStorage), record the referral and stash the
+      // referrer's username so the onboarding wizard can say "invited by".
+      const refCode = localStorage.getItem('yourpage_ref_code')
+      if (refCode) {
+        localStorage.removeItem('yourpage_ref_code')
+        const { data: referrer } = await supabase
+          .from('profiles')
+          .select('id, username')
+          .eq('referral_code', refCode)
+          .maybeSingle()
+        if (referrer && referrer.id !== created.id) {
+          await supabase.from('referrals').insert({
+            referrer_id: referrer.id,
+            referred_id: created.id,
+          })
+          localStorage.setItem('yourpage_invited_by', referrer.username)
+        }
+      }
+    }
 
     if (insertError) {
       console.error('Error creating profile', insertError)

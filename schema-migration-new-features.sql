@@ -221,3 +221,11 @@ end;
 $$;
 
 grant execute on function get_profile_analytics(uuid) to authenticated;
+
+-- 6. Onboarding flow: track whether a user has completed the first-run
+-- onboarding wizard (set display name, see who invited them, optional
+-- Pro upsell). New rows default to false so existing users are not forced
+-- through onboarding retroactively — backfill sets it true for everyone
+-- who already exists.
+alter table profiles add column if not exists onboarding_completed boolean not null default false;
+update profiles set onboarding_completed = true where created_at < now();

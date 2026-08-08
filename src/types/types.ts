@@ -162,6 +162,8 @@ export interface Profile {
   referral_code: string | null
   /** Pro-only raw CSS injected in a scoped <style> tag on the public profile. */
   custom_css: string | null
+  /** False until the user has been through the first-run onboarding wizard. */
+  onboarding_completed: boolean
 }
 
 export interface SocialLink {

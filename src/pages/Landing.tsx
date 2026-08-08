@@ -93,7 +93,7 @@ const FAQS = [
   },
   {
     q: 'Can I cancel Pro anytime?',
-    a: 'Yes. Pro billing is handled by Whop and you can cancel from your billing portal at any time — no lock-in.',
+    a: 'Yes. You can cancel from your billing portal at any time — no lock-in.',
   },
   {
     q: 'Can I change my username later?',
@@ -374,7 +374,7 @@ export default function Landing() {
             <div className="mt-3 font-display text-4xl font-semibold">
               $6<span className="text-lg text-white/40 font-normal">/mo</span>
             </div>
-            <p className="text-sm text-white/40 mt-1">billed monthly via Whop</p>
+            <p className="text-sm text-white/40 mt-1">billed monthly, cancel anytime</p>
             <ul className="mt-6 space-y-3 text-sm text-white/60">
               {['Everything in Free', 'Video & animated backgrounds', 'Custom cursors & cursor trails', 'Profile music player', 'Unlimited social links', 'Advanced analytics + referrers', 'Pro badge on your profile'].map((f) => (
                 <li key={f} className="flex items-center gap-2"><Check className="h-4 w-4 text-accent-violet" />{f}</li>

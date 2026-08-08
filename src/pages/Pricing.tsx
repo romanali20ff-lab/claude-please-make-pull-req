@@ -6,7 +6,7 @@ import Footer from '@/components/layout/Footer'
 import GlassCard from '@/components/ui/GlassCard'
 import AnimatedButton from '@/components/ui/AnimatedButton'
 import { useAuth } from '@/contexts/AuthContext'
-import { startWhopCheckout } from '@/lib/whop'
+import { startProCheckout } from '@/lib/checkout'
 import { useNavigate } from 'react-router-dom'
 
 export default function Pricing() {
@@ -23,7 +23,7 @@ export default function Pricing() {
     setError(null)
     setLoading(true)
     try {
-      await startWhopCheckout(user.id, user.email ?? null)
+      await startProCheckout(user.id, user.email ?? null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong starting checkout.')
       setLoading(false)
@@ -43,7 +43,7 @@ export default function Pricing() {
             Go <span className="text-gradient">Pro</span>
           </motion.h1>
           <p className="mt-4 text-white/50">
-            Billed securely through Whop. Cancel anytime from your billing portal.
+            Billed securely. Cancel anytime from your billing portal.
           </p>
         </div>
 
@@ -76,7 +76,7 @@ export default function Pricing() {
             ) : (
               <AnimatedButton className="w-full mt-8" onClick={handleUpgrade} disabled={loading}>
                 {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                {user ? 'Upgrade with Whop' : 'Sign in to upgrade'}
+                {user ? 'Upgrade to Pro' : 'Sign in to upgrade'}
               </AnimatedButton>
             )}
             {error && <p className="mt-3 text-xs text-red-400 text-center">{error}</p>}
