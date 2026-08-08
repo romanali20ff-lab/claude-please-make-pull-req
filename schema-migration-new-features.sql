@@ -229,3 +229,41 @@ grant execute on function get_profile_analytics(uuid) to authenticated;
 -- who already exists.
 alter table profiles add column if not exists onboarding_completed boolean not null default false;
 update profiles set onboarding_completed = true where created_at < now();
+
+-- ─────────────────────────────────────────────────────────────────────────
+-- 7. Avatar / banner / music storage buckets (used by the Edit Profile
+--    page's uploaders — src/pages/dashboard/EditProfile.tsx)
+-- ─────────────────────────────────────────────────────────────────────────
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values
+  ('avatars', 'avatars', true, 10485760, array['image/png','image/jpeg','image/webp','image/gif']),
+  ('banners', 'banners', true, 26214400, array['image/png','image/jpeg','image/webp','image/gif','video/mp4','video/webm']),
+  ('music', 'music', true, 15728640, array['audio/mpeg','audio/mp3','audio/wav','audio/ogg','audio/x-m4a','audio/aac','audio/mp4'])
+on conflict (id) do nothing;
+
+drop policy if exists "Public read avatars" on storage.objects;
+create policy "Public read avatars" on storage.objects for select using (bucket_id = 'avatars');
+drop policy if exists "Users upload own avatar" on storage.objects;
+create policy "Users upload own avatar" on storage.objects for insert to authenticated
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "Users delete own avatar" on storage.objects;
+create policy "Users delete own avatar" on storage.objects for delete to authenticated
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists "Public read banners" on storage.objects;
+create policy "Public read banners" on storage.objects for select using (bucket_id = 'banners');
+drop policy if exists "Users upload own banner" on storage.objects;
+create policy "Users upload own banner" on storage.objects for insert to authenticated
+  with check (bucket_id = 'banners' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "Users delete own banner" on storage.objects;
+create policy "Users delete own banner" on storage.objects for delete to authenticated
+  using (bucket_id = 'banners' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists "Public read music" on storage.objects;
+create policy "Public read music" on storage.objects for select using (bucket_id = 'music');
+drop policy if exists "Users upload own music" on storage.objects;
+create policy "Users upload own music" on storage.objects for insert to authenticated
+  with check (bucket_id = 'music' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "Users delete own music" on storage.objects;
+create policy "Users delete own music" on storage.objects for delete to authenticated
+  using (bucket_id = 'music' and (storage.foldername(name))[1] = auth.uid()::text);

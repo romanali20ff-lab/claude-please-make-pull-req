@@ -51,8 +51,13 @@ Set these under **Cloudflare Pages → Settings → Environment variables** (Pro
 | `VITE_GOOGLE_CLIENT_ID` | "Sign in with Google" | OAuth client ID from Google Cloud Console. |
 | `GOOGLE_CLIENT_SECRET` | `functions/api/oauth/google-token.ts` | Server-side only — exchanges the OAuth code for a token. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-side profile/plan writes (checkout webhook, admin actions run from Functions) | Never expose with a `VITE_` prefix. |
-| `PRO_CHECKOUT_PROVIDER_API_KEY` | `/api/checkout` — starting a Pro checkout session (`src/lib/checkout.ts`) | Set this to your billing provider's secret key (e.g. Stripe). The Whop integration has been removed from this codebase — you'll need to implement `functions/api/checkout.ts` for whichever provider you choose next, returning `{ checkoutUrl }`. |
-| `PRO_CHECKOUT_WEBHOOK_SECRET` | Verifying the checkout provider's webhook, so `plan` flips to `'pro'` after a successful payment | Matches the signing secret shown in your billing provider's dashboard. |
+| `PRO_CHECKOUT_PROVIDER_API_KEY` | — | Superseded — see Stripe vars below. |
+| `STRIPE_SECRET_KEY` | `/api/checkout` (`functions/api/checkout.ts`) | Your Stripe secret key (`sk_test_...` / `sk_live_...`). |
+| `STRIPE_PRO_PRICE_ID` | `/api/checkout` | The Price ID (`price_...`) for the $6/mo Pro plan — create it once in Stripe Dashboard → Products. |
+| `STRIPE_WEBHOOK_SECRET` | `/api/stripe-webhook` (`functions/api/stripe-webhook.ts`) | Signing secret shown when you add the webhook endpoint in Stripe Dashboard → Developers → Webhooks. Point it at `https://yourdomain.com/api/stripe-webhook`, subscribed to `checkout.session.completed` and `customer.subscription.deleted`. |
+| `PUBLIC_SITE_URL` | `/api/checkout` | e.g. `https://yourpage.lol` — used to build the Stripe success/cancel redirect URLs. Falls back to the request origin if unset. |
+| `SUPABASE_URL` | `/api/stripe-webhook`, `/api/domain/verify` | Same value as `VITE_SUPABASE_URL`, without the `VITE_` prefix (server-side Functions read plain env vars, not Vite-prefixed ones). |
+| `SUPABASE_SERVICE_ROLE_KEY` | `/api/stripe-webhook`, `/api/domain/verify`, admin actions | Service role key — bypasses RLS to flip `profiles.plan`. Never expose with a `VITE_` prefix. |
 | `VITE_DISCORD_SERVER_INVITE` | The "Join our Discord" dashboard prompt (`src/components/ui/JoinDiscordPrompt.tsx`) | Full invite URL, e.g. `https://discord.gg/yourcode`. Prompt is hidden entirely if unset. |
 
 ### Admin access
@@ -65,6 +70,6 @@ update profiles set is_admin = true where username = 'yourusername';
 
 Then `/dashboard/admin` becomes visible for that account and shows total profiles, Pro subscribers, new signups today, suspended accounts, plus user/report/badge management.
 
-### Pro / checkout — what still needs building
+### Pro / checkout
 
-Whop has been removed from this codebase (see PR). What's left in place: the UI (`Pricing.tsx`, the onboarding upsell step, the 15-minute "Upgrade to Pro" dashboard nudge) all call `startProCheckout()` in `src/lib/checkout.ts`, which POSTs to `/api/checkout` and expects `{ checkoutUrl }` back. That Cloudflare Pages Function isn't implemented in this repo yet — you'll need to add `functions/api/checkout.ts` (create a checkout session with your chosen provider using `PRO_CHECKOUT_PROVIDER_API_KEY`) and a webhook handler that sets `profiles.plan = 'pro'` on successful payment (using `PRO_CHECKOUT_WEBHOOK_SECRET` to verify the request and `SUPABASE_SERVICE_ROLE_KEY` to write the update).
+Whop has been removed. Checkout now runs on Stripe: `functions/api/checkout.ts` creates a Stripe Checkout subscription session (needs `STRIPE_SECRET_KEY` + `STRIPE_PRO_PRICE_ID`), and `functions/api/stripe-webhook.ts` verifies Stripe's signature and flips `profiles.plan` to `'pro'` on `checkout.session.completed` (back to `'free'` on `customer.subscription.deleted`) using `SUPABASE_SERVICE_ROLE_KEY`. To go live: create the $6/mo Price in Stripe, set the four Stripe-related env vars above, and add the webhook endpoint in the Stripe dashboard. If you'd rather use a different provider, swap the internals of those two files — `src/lib/checkout.ts` and the rest of the app don't need to change, since they just call `/api/checkout` and expect `{ checkoutUrl }` back.
